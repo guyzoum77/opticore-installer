@@ -10,6 +10,7 @@ import { IPostgresDBParams } from "@opticore-installer/core/abstractions/types/p
  */
 export const handledPostgresException = (arg: IPostgresDBParams, err: any): never => {
     console.error(`${colors.red(`An error occurred while creating the database : ${err}`)}`);
-    fs.rmSync(arg.projectName, { recursive: true, force: true });
+    // The installer has already chdir-ed into the project: remove it by its absolute path.
+    fs.rmSync(arg.projectPath ?? arg.projectName, { recursive: true, force: true });
     process.exit(0);
 }

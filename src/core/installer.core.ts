@@ -1,5 +1,5 @@
 import { intro, cancel } from "@clack/prompts";
-import chalk from "chalk";
+import { chalk } from "../utils/chalk.util";
 import colors from "ansi-colors";
 import {
     IPromptTextServiceParams
@@ -12,10 +12,8 @@ import { SOutputPromptText } from "@opticore-installer/domains/services/prompts/
 import { templateStarter } from "@opticore-installer/presentations/starter/template.starter";
 import * as process from "node:process";
 import { MSelectDB } from "@opticore-installer/presentations/middlewares/selectDB.middleware";
-import { SShellEscape } from "@opticore-installer/domains/services/shellEscape.service";
 import { TTemplateStarter } from "@opticore-installer/core/abstractions/types/others/templateStarter.type";
 import { SValidate } from "@opticore-installer/domains/services/validate.service";
-
 
 export const installerCore: (initialProjectName?: string) => Promise<void> = async(initialProjectName?: string): Promise<void> => {
     let projectName: string | ((arg: IPromptTextServiceParams) => never);
@@ -45,9 +43,8 @@ export const installerCore: (initialProjectName?: string) => Promise<void> = asy
                         );
                     if (typeof projectName === "string") {
                         const tpl: TTemplateStarter = await templateStarter(projectName);
-                        const escapedProjectPath: string = SShellEscape(tpl.normalizedPath);
-                        const escapedCurrentPath: string = SShellEscape(tpl.normalizedCurrentPath);
-                        await MSelectDB(escapedProjectPath, escapedCurrentPath, projectName)
+                        // Raw paths: they are passed to child processes as arguments (no shell) and to fs.
+                        await MSelectDB(tpl.normalizedPath, tpl.normalizedCurrentPath, projectName)
                     }
                     break;
             }

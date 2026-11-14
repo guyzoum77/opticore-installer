@@ -1,0 +1,5 @@
+{
+  "main": "../dist/lib.cjs",
+  "module": "../dist/lib.mjs",
+  "types": "../dist/lib.d.cts"
+}

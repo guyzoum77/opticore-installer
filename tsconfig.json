@@ -7,7 +7,7 @@
     "module": "ESNext",
     "pretty": true,
     "target": "ESNext",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "declaration": true,
     "isolatedModules": true,
     "noEmit": false,
@@ -16,9 +16,8 @@
     "outDir": "./dist",
     "importHelpers": true,
     "resolveJsonModule": true,
-    "baseUrl": "src",
-    "paths": {
-      "@opticore-installer/*": ["*"]
+        "paths": {
+      "@opticore-installer/*": [ "./src/*"]
     }
   },
   "include": ["src/**/*.ts"],

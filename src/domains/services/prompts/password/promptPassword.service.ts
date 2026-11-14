@@ -14,5 +14,5 @@ export const SPromptPassword = async(arg: ISPromptPasswordParams) => {
     const outputConfirm: string | symbol = await password(arg);
     return isCancel(outputConfirm)
         ? UOperationCancelled
-        : outputConfirm;
+        : outputConfirm as Exclude<typeof outputConfirm, symbol>;
 }

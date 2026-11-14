@@ -1,4 +1,4 @@
-import chalk from "chalk";
+import { chalk } from "../chalk.util";
 import { outro, log } from "@clack/prompts";
 
 export function endingMessageInfo(projectName: string) {

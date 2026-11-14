@@ -25,7 +25,7 @@ export const createMongoDatabase: TCreateMongoDBDatabase = async (arg: IDBParams
     try {
         const client: MongoClient = new MongoClient(configMongoUrlConfig(arg.dbHost, arg.dbPort), PMongoClient(arg.dbUser!, arg.dbPwd!));
         await client.connect();
-        const mongoOutputText: string | ((arg: IPromptTextServiceParams) => never) = await SOutputPromptText(CMongoText.msg, CMongoText.pHolder, CMongoText.invalidValue, CMongoText.badPattern, arg.projectPath);
+        const mongoOutputText: string | ((arg: IPromptTextServiceParams) => never) = await SOutputPromptText(CMongoText.msg, CMongoText.pHolder, CMongoText.invalidValue, CMongoText.badPattern, "^[A-Za-z_][A-Za-z0-9_.-]{0,119}$", arg.projectPath);
 
         if (mongoOutputText) {
             const db: Db = client.db(arg.dbName);

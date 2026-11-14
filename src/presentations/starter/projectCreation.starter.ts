@@ -10,24 +10,47 @@ import { UpdateOpticoreDeps } from "@opticore-installer/applications/services/up
 
 
 
+/**
+ * Turns a path that was wrapped by SShellEscape (legacy callers) back into the raw path.
+ * A raw path is returned unchanged.
+ * @param {string} value - A raw path or a shell-escaped one.
+ * @returns {string} - The raw path.
+ */
+export const SUnescapeShellPath = (value: string): string => {
+    const quoted: RegExpMatchArray | null = value.match(/^"(.*)"$/s);
+    return quoted ? quoted[1].replace(/\\(["$`\\])/g, "$1") : value;
+};
+
+/**
+ * Clones the project template into projectPath, cleans it and installs its dependencies.
+ * Security: the repository URL and the paths are passed to git as separate arguments
+ * (`execFile`, no shell), so a path or URL containing shell metacharacters cannot inject commands;
+ * only `https://` repository URLs are accepted. projectPath/currentPath may be raw paths (preferred)
+ * or the legacy SShellEscape-wrapped form.
+ * @param {string} gitRepo - Template repository (https URL).
+ * @param {string} projectPath - Directory of the new project.
+ * @param {string} currentPath - Directory the installer was launched from.
+ * @param {string} projectName - Name of the new project.
+ */
 export const SProjectCreation = async (gitRepo: string, projectPath: string, currentPath: string, projectName: string) => {
     let ora: TOra = (await import("ora")).default;
     const exec = promisify(cp.exec);
+    const execFile = promisify(cp.execFile);
     const rm: TRemovePath = promisify(fs.rm);
 
     const gitSpinner: Ora = ora("Downloading files and project creation").start();
     try {
-        await exec(`git clone --depth 1 ${gitRepo} ${projectPath} --quiet`);
+        if (!/^https:\/\/[^\s]+$/.test(gitRepo)) {
+            throw new Error(`Refusing to clone a non-https repository: ${JSON.stringify(gitRepo)}`);
+        }
+        const escapedPath: string = SUnescapeShellPath(projectPath);
+        // "--" ends git's options: neither argument can be read as an option.
+        await execFile("git", ["clone", "--depth", "1", "--quiet", "--", gitRepo, escapedPath]);
         gitSpinner.succeed();
 
         const cleanSpinner = ora("Removing useless files").start();
-        await exec(`rm -rf ${path.join(projectPath, ".git")}`);
+        await rm(path.join(escapedPath, ".git"), {recursive: true, force: true});
 
-        const rmGit: Promise<void> = rm(path.join(projectPath, ".git"), {recursive: true, force: true});
-        const rmBin: Promise<void> = rm(path.join(currentPath, "opticore-installer"), {recursive: true, force: true});
-        await Promise.all([rmGit, rmBin]);
-
-        const escapedPath: string = projectPath.replace(/^"(.*)"$/, '$1');
         process.chdir(escapedPath);
 
         const pkgPath: string = path.join(escapedPath, "package.json");

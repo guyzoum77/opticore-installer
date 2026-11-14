@@ -25,6 +25,8 @@ export class SUpdateEnv {
      * @private
      */
     private __init(): void {
+        SUpdateEnv.assertSingleLine(this.arg);
+        SUpdateEnv.assertSingleLine({ argumentConnection: this.argumentConnection, dbUrlScheme: this.dbUrlScheme });
         const envFileLines: string[] = fs.readFileSync("config/env/.env", "utf8").split("\n");
 
         // 1. Update DATABASE section
@@ -37,6 +39,20 @@ export class SUpdateEnv {
         this.updateDatabaseUrlSection(envFileLines, this.arg!, this.dbUrlScheme);
 
         fs.writeFileSync("config/env/.env", envFileLines.join("\n"));
+    }
+
+    /**
+     * Refuses values containing a line break or NUL: written as-is into the .env file, such a value
+     * would add arbitrary extra variables (e.g. a password "x\nNODE_ENV=development").
+     * @param {Record<string, unknown> | undefined} values - The values about to be written.
+     * @throws {Error} - When a value spans several lines.
+     */
+    public static assertSingleLine(values?: Record<string, unknown> | object): void {
+        for (const [key, value] of Object.entries(values ?? {})) {
+            if (value !== undefined && value !== null && /[\r\n\u0000]/.test(String(value))) {
+                throw new Error(`Invalid value for ${key}: line breaks are not allowed in .env values`);
+            }
+        }
     }
 
     /**

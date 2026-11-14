@@ -96,7 +96,8 @@ export const MSelectDB = async(projectPath: string, currentPath: string, project
                             password: envParams.dbPwd,
                             port: envParams.dbPort,
                             database: envParams.dbName,
-                            projectName
+                            projectName,
+                            projectPath
                         };
                         await MTemplateProject(
                             tmpl.postgresql,

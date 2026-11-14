@@ -5,6 +5,7 @@ import { SOutputPromptText } from "@opticore-installer/domains/services/prompts/
 import { CDbNameLabel as label } from "@opticore-installer/core/abstractions/enums/constants/dbNameLabel.constant";
 import { SOutputPromptPassword } from "@opticore-installer/domains/services/prompts/password/outputPromptPassword.service";
 import { IPromptTextServiceParams } from "@opticore-installer/core/abstractions/interfaces/prompts/promptTextServiceParams.interface";
+import { CDatabaseNamePattern } from "@opticore-installer/domains/services/sqlIdentifier.service";
 
 
 
@@ -24,7 +25,7 @@ export class SPromptsDBCredentials {
             label.placeholderDBUser,
             label.dbUserInvalidValue,
             label.dbUserBadPattern,
-            "^.+$",
+            "^[^\\r\\n]+$",
             this.projectPath
         );
 
@@ -91,7 +92,7 @@ export class SPromptsDBCredentials {
             label.placeholderDBName,
             label.dbNameInvalidValue,
             label.dbNameBadPattern,
-            "^.+$",
+            CDatabaseNamePattern,
             this.projectPath
         );
 

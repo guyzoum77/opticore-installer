@@ -18,5 +18,5 @@ export const SPromptSelect = async (arg: IPromptSelectServicesParams) => {
 
     return isCancel(outputSelect)
         ? UOperationCancelled
-        : outputSelect;
+        : outputSelect as string[];
 }

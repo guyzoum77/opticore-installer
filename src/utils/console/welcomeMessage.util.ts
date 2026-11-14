@@ -1,5 +1,5 @@
 import cfonts from "cfonts";
-import chalk from "chalk";
+import { chalk } from "../chalk.util";
 
 export const UWelcomeMessage: () => void = (): void => {
     cfonts.say('OpticoreJS', {

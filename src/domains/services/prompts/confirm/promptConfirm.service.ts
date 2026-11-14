@@ -21,5 +21,5 @@ export const SPromptConfirm: (arg: IPromptConfirmServiceParams) => Promise<boole
 
     return isCancel(outputConfirm)
         ? UOperationCancelled
-        : outputConfirm;
+        : outputConfirm as Exclude<typeof outputConfirm, symbol>;
 }

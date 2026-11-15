@@ -21,7 +21,7 @@ test("require() of ./lib loads", () => {
 });
 
 test("import() of ./lib exposes the same API as require()", () => {
-    const res = node(["--input-type=module", "-e", 'import { createRequire } from "node:module"; const esm = await import("opticore-installer/lib"); const cjs = createRequire(process.cwd() + "/")("opticore-installer/lib"); console.log(JSON.stringify(Object.keys(esm).sort()) === JSON.stringify(Object.keys(cjs).sort()));']);
+    const res = node(["--input-type=module", "-e", 'import { createRequire } from "node:module"; const esm = await import("opticore-installer/lib"); const cjs = createRequire(process.cwd() + "/")("opticore-installer/lib"); process.stdout.write(String(JSON.stringify(Object.keys(esm).sort()) === JSON.stringify(Object.keys(cjs).sort())));']);
     assert.equal(res.status, 0, res.stderr);
     assert.equal(res.stdout.trim(), "true");
 });

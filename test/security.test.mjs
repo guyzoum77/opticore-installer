@@ -16,8 +16,15 @@ import {
     SProjectCreation,
     SUnescapeShellPath,
     SShellEscape,
-    SUpdateEnv
+    SUpdateEnv,
+    SValidate,
+    SGitCloneArgs,
+    STemplateRef,
+    SAskGlobalCliInstall,
+    CDatabaseHostPattern,
+    CDatabasePasswordPattern
 } from "../dist/lib.mjs";
+import { parseEnv } from "node:util";
 
 const SQL_PAYLOADS = [
     "x; DROP DATABASE prod",
@@ -211,7 +218,80 @@ describe(".env update (SUpdateEnv)", () => {
         fs.writeFileSync(envPath, original);
         new SUpdateEnv({ dbName: "db", dbUser: "u", dbPwd: "p@ss=#1", dbHost: "localhost", dbPort: 3306 });
         const out = fs.readFileSync(envPath, "utf8");
-        assert.match(out, /^DATA_BASE_PASSWORD=p@ss=#1$/m);
+        assert.match(out, /^DATA_BASE_PASSWORD='p@ss=#1'$/m);
         assert.match(out, /^NODE_ENV=production$/m);
+        assert.equal(parseEnv(out).DATA_BASE_PASSWORD, "p@ss=#1", "the # is not read as a comment");
+    });
+
+    test("values are quoted so that dotenv / util.parseEnv read them back exactly", () => {
+        const envPath = path.join(tmp, "config", "env", ".env");
+        for (const dbPwd of ["p@ss #1", " spaced ", "it's", `a'b"c`, "a'b\\nc", "x=y", "\"q\"", "$HOME", "é€"]) {
+            fs.writeFileSync(envPath, original + "DATABASE_URL=\n");
+            new SUpdateEnv({ dbName: "db", dbUser: "u", dbPwd, dbHost: "localhost", dbPort: 3306 }, undefined, "mysql");
+            const parsed = parseEnv(fs.readFileSync(envPath, "utf8"));
+            assert.equal(parsed.DATA_BASE_PASSWORD, dbPwd, JSON.stringify(dbPwd));
+            assert.equal(parsed.DATABASE_URL, `mysql://u:${encodeURIComponent(dbPwd)}@localhost:3306/db`);
+            assert.equal(parsed.NODE_ENV, "production");
+        }
+        assert.throws(() => SUpdateEnv.quoteEnvValue("a'b`c\"d"), /cannot also contain/);
+    });
+
+    test("the .env file is readable by its owner only", { skip: process.platform === "win32" }, () => {
+        const envPath = path.join(tmp, "config", "env", ".env");
+        fs.writeFileSync(envPath, original, { mode: 0o644 });
+        fs.chmodSync(envPath, 0o644);
+        new SUpdateEnv({ dbName: "db", dbUser: "u", dbPwd: "p", dbHost: "localhost", dbPort: 3306 });
+        assert.equal(fs.statSync(envPath).mode & 0o777, 0o600);
+    });
+});
+
+describe("template clone and global install (M15)", () => {
+    test("the template can be pinned to a tag or branch; a ref cannot be an option", () => {
+        assert.deepEqual(SGitCloneArgs("https://x/r.git", "/p", null), ["clone", "--depth", "1", "--quiet", "--", "https://x/r.git", "/p"]);
+        assert.deepEqual(SGitCloneArgs("https://x/r.git", "/p", "v1.2.0"),
+            ["clone", "--depth", "1", "--quiet", "--branch", "v1.2.0", "--", "https://x/r.git", "/p"]);
+        for (const ref of ["--upload-pack=touch /tmp/x", "-b", "a..b", "a b", "a;b", "$(id)", ""]) {
+            if (ref === "") { assert.equal(SGitCloneArgs("https://x/r.git", "/p", ref).includes("--branch"), false); continue; }
+            assert.throws(() => SGitCloneArgs("https://x/r.git", "/p", ref), /invalid template ref/, ref);
+        }
+        assert.throws(() => SGitCloneArgs("http://x/r.git", "/p", null), /non-https/);
+    });
+
+    test("OPTICORE_TEMPLATE_REF overrides the default ref", () => {
+        const saved = process.env.OPTICORE_TEMPLATE_REF;
+        try {
+            delete process.env.OPTICORE_TEMPLATE_REF;
+            assert.equal(STemplateRef(), null);
+            process.env.OPTICORE_TEMPLATE_REF = "v9.9.9";
+            assert.equal(STemplateRef(), "v9.9.9");
+        } finally {
+            if (saved === undefined) delete process.env.OPTICORE_TEMPLATE_REF; else process.env.OPTICORE_TEMPLATE_REF = saved;
+        }
+    });
+
+    test("no global install without a terminal (default: no)", async () => {
+        assert.equal(await SAskGlobalCliInstall(false), false);
+    });
+});
+
+describe("credential prompts", () => {
+    const check = (pattern, value, flags) => SValidate(value, "required", "bad", pattern, flags) === undefined;
+
+    test("host: names, FQDNs and IPv4 addresses are accepted", () => {
+        for (const host of ["localhost", "db", "db.example.com", "my-db.internal", "127.0.0.1", "10.0.0.12"]) {
+            assert.equal(check(CDatabaseHostPattern, host), true, host);
+        }
+        for (const host of ["-db", "db-", "a..b", "a b", "a;b", "db/x", "a".repeat(64), "$(id)"]) {
+            assert.equal(check(CDatabaseHostPattern, host), false, host);
+        }
+    });
+
+    test("password: any character on one line, not only blanks", () => {
+        for (const pwd of ["#!$%", "pässwörd", "a b", "P{Z}"]) {
+            assert.equal(check(CDatabasePasswordPattern, pwd, "u"), true, pwd);
+        }
+        for (const pwd of ["   ", "a\nb", "a\rb"]) {
+            assert.equal(check(CDatabasePasswordPattern, pwd, "u"), false, JSON.stringify(pwd));
+        }
     });
 });

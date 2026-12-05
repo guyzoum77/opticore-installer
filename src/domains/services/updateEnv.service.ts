@@ -38,7 +38,36 @@ export class SUpdateEnv {
         // 3. Derive DATABASE_URL from the same DATA_BASE_* values, if the key exists
         this.updateDatabaseUrlSection(envFileLines, this.arg!, this.dbUrlScheme);
 
-        fs.writeFileSync("config/env/.env", envFileLines.join("\n"));
+        // The file holds the database password: readable by its owner only (chmod as well, since the
+        // template's .env already exists and `mode` only applies to a newly created file)
+        fs.writeFileSync("config/env/.env", envFileLines.join("\n"), { mode: 0o600 });
+        fs.chmodSync("config/env/.env", 0o600);
+    }
+
+    /**
+     * Quotes a value for a .env file read by dotenv / Node's util.parseEnv, so that `#`, spaces, `=` or quotes
+     * in a password are kept as they are (unquoted, `p@ss #1` was cut at the `#`).
+     * Single quotes are literal in both parsers; a value containing one uses double quotes when it has no
+     * backslash (double quotes expand `\n`), otherwise backticks.
+     * @param {string | number | null | undefined} value - The raw value.
+     * @returns {string} - The value as written after `KEY=` (empty for an empty value).
+     * @throws {Error} - When the value contains every kind of quote and a backslash, which no quoting can keep.
+     */
+    public static quoteEnvValue(value: string | number | null | undefined): string {
+        const raw: string = value === undefined || value === null ? "" : String(value);
+        if (raw === "") {
+            return "";
+        }
+        if (!raw.includes("'")) {
+            return `'${raw}'`;
+        }
+        if (!raw.includes('"') && !raw.includes("\\")) {
+            return `"${raw}"`;
+        }
+        if (!raw.includes("`")) {
+            return `\`${raw}\``;
+        }
+        throw new Error("Invalid .env value: a value containing both ' and ` cannot also contain \" or \\");
     }
 
     /**
@@ -80,7 +109,7 @@ export class SUpdateEnv {
 
             const [key] = line.split("=");
             if (Object.prototype.hasOwnProperty.call(keyMap, key)) {
-                envFileLines[i] = `${key}=${keyMap[key] ?? ""}`;
+                envFileLines[i] = `${key}=${SUpdateEnv.quoteEnvValue(keyMap[key])}`;
             }
         }
     }
@@ -107,7 +136,7 @@ export class SUpdateEnv {
 
             const [key] = line.split("=");
             if (key === targetKey) {
-                envFileLines[i] = `${key}=${argumentConnection ?? ""}`;
+                envFileLines[i] = `${key}=${SUpdateEnv.quoteEnvValue(argumentConnection)}`;
                 return;
             }
         }
@@ -116,7 +145,7 @@ export class SUpdateEnv {
         if (argumentConnection !== null) {
             const headerIndex: number = envFileLines.findIndex((line: string): boolean => /^#+\s*ARG\s*CONNEXION\s*$/i.test(line.trim()));
             const insertPosition: number = headerIndex !== -1 ? headerIndex + 1 : envFileLines.length;
-            envFileLines.splice(insertPosition, 0, `${targetKey}=${argumentConnection}`);
+            envFileLines.splice(insertPosition, 0, `${targetKey}=${SUpdateEnv.quoteEnvValue(argumentConnection)}`);
         }
     }
 
@@ -149,6 +178,6 @@ export class SUpdateEnv {
         const pwd: string = encodeURIComponent(arg.dbPwd ?? "");
         const databaseUrl: string = `${dbUrlScheme}://${user}:${pwd}@${arg.dbHost ?? ""}:${arg.dbPort ?? ""}/${arg.dbName}`;
 
-        envFileLines[index] = `${targetKey}=${databaseUrl}`;
+        envFileLines[index] = `${targetKey}=${SUpdateEnv.quoteEnvValue(databaseUrl)}`;
     }
 }

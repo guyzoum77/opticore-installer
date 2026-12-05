@@ -7,6 +7,9 @@ import { SOutputPromptPassword } from "@opticore-installer/domains/services/prom
 import { IPromptTextServiceParams } from "@opticore-installer/core/abstractions/interfaces/prompts/promptTextServiceParams.interface";
 import { CDatabaseNamePattern } from "@opticore-installer/domains/services/sqlIdentifier.service";
 
+/** Host name, FQDN or IPv4 address (1 to 253 characters, labels of 1 to 63 characters, no leading/trailing dash). */
+export const CDatabaseHostPattern: string = "^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$";
+
 
 
 /**
@@ -56,7 +59,9 @@ export class SPromptsDBCredentials {
             label.placeholderDBHost,
             label.dbHostInvalidValue,
             label.dbHostBadPattern,
-            "^[a-zA-Z]+$",
+            // A host name ("localhost", "db"), an FQDN ("db.example.com") or an IPv4 address ("127.0.0.1"):
+            // dot-separated labels of letters, digits and inner dashes. It used to accept letters only.
+            CDatabaseHostPattern,
             this.projectPath
         );
 

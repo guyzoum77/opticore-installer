@@ -7,6 +7,68 @@ import { promisify } from "util";
 import { TOra } from "@opticore-installer/core/abstractions/types/others/ora.type";
 import { TRemovePath } from "@opticore-installer/core/abstractions/types/others/removePath.type";
 import { UpdateOpticoreDeps } from "@opticore-installer/applications/services/updateDependencies.service";
+import { CTemplateRef } from "@opticore-installer/core/abstractions/enums/constants/projectTemplatePath.constant";
+import { confirm } from "@clack/prompts";
+
+export interface IProjectCreationOptions {
+    /** Tag or branch to clone (default: OPTICORE_TEMPLATE_REF, then CTemplateRef, then the default branch). */
+    ref?: string | null;
+    /** Install opticore-cli globally without asking (true) or never (false). Default: ask, "no" when not interactive. */
+    installCli?: boolean;
+    /** Run npm with --ignore-scripts (dependencies' install scripts are not executed). Default: false. */
+    ignoreScripts?: boolean;
+}
+
+/** A git tag or branch name: no leading dash (never read as an option), no "..", no whitespace or shell characters. */
+const GIT_REF: RegExp = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,199}$/;
+
+/**
+ * Returns the template ref to clone: OPTICORE_TEMPLATE_REF when set, otherwise CTemplateRef (null: default branch).
+ * @returns {string | null} - The ref, or null.
+ */
+export const STemplateRef = (): string | null => {
+    const fromEnv: string | undefined = process.env.OPTICORE_TEMPLATE_REF?.trim();
+    return fromEnv ? fromEnv : CTemplateRef;
+};
+
+/**
+ * Builds the `git clone` arguments for a template, pinned to `ref` when given.
+ * @param {string} gitRepo - Template repository (https URL).
+ * @param {string} destination - Directory of the new project.
+ * @param {string | null} ref - Tag or branch, or null for the default branch.
+ * @returns {string[]} - The arguments for execFile("git", ...).
+ * @throws {Error} - When the URL is not https or the ref is not a plain tag/branch name.
+ */
+export const SGitCloneArgs = (gitRepo: string, destination: string, ref?: string | null): string[] => {
+    if (!/^https:\/\/[^\s]+$/.test(gitRepo)) {
+        throw new Error(`Refusing to clone a non-https repository: ${JSON.stringify(gitRepo)}`);
+    }
+    if (ref && (!GIT_REF.test(ref) || ref.includes(".."))) {
+        throw new Error(`Refusing an invalid template ref: ${JSON.stringify(ref)}`);
+    }
+    const pin: string[] = ref ? ["--branch", ref] : [];
+    // "--" ends git's options: neither the URL nor the path can be read as an option.
+    return ["clone", "--depth", "1", "--quiet", ...pin, "--", gitRepo, destination];
+};
+
+/**
+ * Asks before installing opticore-cli globally (a global install runs code outside the project).
+ * Defaults to "no", and never asks when stdin/stdout is not a terminal (CI, scripts): the answer is then "no".
+ * @param {boolean} interactive - Whether a terminal is attached.
+ * @returns {Promise<boolean>} - True only on an explicit "yes".
+ */
+export const SAskGlobalCliInstall = async (
+    interactive: boolean = Boolean(process.stdin.isTTY && process.stdout.isTTY)
+): Promise<boolean> => {
+    if (!interactive) {
+        return false;
+    }
+    const answer: boolean | symbol = await confirm({
+        message: "Install the opticore CLI globally (npm install -g opticore-cli@latest)?",
+        initialValue: false,
+    });
+    return answer === true;
+};
 
 
 
@@ -31,8 +93,15 @@ export const SUnescapeShellPath = (value: string): string => {
  * @param {string} projectPath - Directory of the new project.
  * @param {string} currentPath - Directory the installer was launched from.
  * @param {string} projectName - Name of the new project.
+ * @param {IProjectCreationOptions} options - Template ref, global CLI install, npm --ignore-scripts.
  */
-export const SProjectCreation = async (gitRepo: string, projectPath: string, currentPath: string, projectName: string) => {
+export const SProjectCreation = async (
+    gitRepo: string,
+    projectPath: string,
+    currentPath: string,
+    projectName: string,
+    options: IProjectCreationOptions = {}
+) => {
     let ora: TOra = (await import("ora")).default;
     const exec = promisify(cp.exec);
     const execFile = promisify(cp.execFile);
@@ -40,12 +109,9 @@ export const SProjectCreation = async (gitRepo: string, projectPath: string, cur
 
     const gitSpinner: Ora = ora("Downloading files and project creation").start();
     try {
-        if (!/^https:\/\/[^\s]+$/.test(gitRepo)) {
-            throw new Error(`Refusing to clone a non-https repository: ${JSON.stringify(gitRepo)}`);
-        }
         const escapedPath: string = SUnescapeShellPath(projectPath);
-        // "--" ends git's options: neither argument can be read as an option.
-        await execFile("git", ["clone", "--depth", "1", "--quiet", "--", gitRepo, escapedPath]);
+        const ref: string | null = options.ref !== undefined ? options.ref : STemplateRef();
+        await execFile("git", SGitCloneArgs(gitRepo, escapedPath, ref));
         gitSpinner.succeed();
 
         const cleanSpinner = ora("Removing useless files").start();
@@ -69,24 +135,28 @@ export const SProjectCreation = async (gitRepo: string, projectPath: string, cur
         }
 
         fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 4));
-        const lockPath: string = path.join(escapedPath, "package-lock.json");
-        if (fs.existsSync(lockPath)) {
-            fs.unlinkSync(lockPath);
-        }
+        // The template's package-lock.json is kept: npm reconciles it with the updated opticore-* ranges and keeps
+        // every other dependency at the version (and integrity hash) the template was tested with.
 
-        await exec("npm uninstall ora ansi-colors cli-spinner dotenv gradient-string util tsup path fs node ts-node tslib @types/cli-spinner @clack/prompts");
+        const ignoreScripts: string = options.ignoreScripts ? " --ignore-scripts" : "";
+        await exec(`npm uninstall${ignoreScripts} ora ansi-colors cli-spinner dotenv gradient-string util tsup path fs node ts-node tslib @types/cli-spinner @clack/prompts`);
         cleanSpinner.succeed();
 
         const npmSpinner = ora("Installing dependencies").start();
-        await exec("npm install");
+        await exec(`npm install${ignoreScripts}`);
         npmSpinner.succeed();
 
-        const cliSpinner = ora("Installing opticore CLI globally").start();
-        try {
-            await exec("npm install -g opticore-cli@latest");
-            cliSpinner.succeed();
-        } catch {
-            cliSpinner.fail("Could not install opticore-cli globally, run 'npm install -g opticore-cli@latest' manually");
+        const installCli: boolean = options.installCli ?? await SAskGlobalCliInstall();
+        if (installCli) {
+            const cliSpinner = ora("Installing opticore CLI globally").start();
+            try {
+                await exec("npm install -g opticore-cli@latest");
+                cliSpinner.succeed();
+            } catch {
+                cliSpinner.fail("Could not install opticore-cli globally, run 'npm install -g opticore-cli@latest' manually");
+            }
+        } else {
+            console.log("To install the opticore CLI later, run: npm install -g opticore-cli@latest");
         }
 
         fs.writeFileSync(path.join(escapedPath, ".npmrc"), "loglevel=silent\n");
